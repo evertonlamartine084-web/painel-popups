@@ -1,0 +1,17 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src https: data:">
+<title>Prévia</title>
+<style>
+html,body{margin:0;height:100%;background:#1a2036;overflow:hidden}
+.f{height:44px;background:#28304d;margin-bottom:12px}.g{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:0 12px}.g i{height:96px;border-radius:10px;background:#28304d}
+</style>
+<div class="f"></div><div class="g"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+<script>
+// Executa o que recebe, por isso só funciona isolada (iframe sandbox, sem origem própria).
+if (self.origin === 'null') addEventListener('message', function (e) {
+  if (e.source !== parent || typeof e.data !== 'string') return;
+  document.querySelectorAll('[class^="pnl-"],head style + style,script.p').forEach(function (n) { n.remove(); });
+  var s = document.createElement('script'); s.className = 'p'; s.textContent = e.data; document.body.appendChild(s);
+});
+parent.postMessage('pronta', '*');
+</script></html>

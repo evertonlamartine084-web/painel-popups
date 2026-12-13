@@ -1,0 +1,98 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Servico } from '../docs/servico.js';
+import { GtmDemo } from '../docs/gtm-demo.js';
+import { MARCAS } from '../docs/marcas.js';
+import { base } from './gerador.test.js';
+
+const novo = () => { const g = new GtmDemo(); return { g, s: new Servico(g) }; };
+const dois = { bo: { arte: '', link: '/creditos' }, sp: { arte: 'https://iili.io/b.jpg', link: '/creditos' } };
+
+test('publica, lista junto, edita sem duplicar, pausa, ativa e exclui', async () => {
+  const { g, s } = novo();
+  const c = base({ sites: dois, pararPix: true });
+  await s.publicar('bo', c); await s.publicar('sp', c);
+  let { popups } = await s.listar();
+  assert.equal(popups.length, 1);
+  assert.deepEqual(Object.keys(popups[0].sites).sort(), ['bo', 'sp']);
+  assert.equal(popups[0].sites.sp.arte, 'https://iili.io/b.jpg');
+
+  await s.publicar('bo', { ...c, titulo: 'Novo', rev: 2 });
+  const v = await g.versaoNoAr(MARCAS.bo);
+  assert.equal(v.tag.length, 3, 'guarda + popup + marca de depósito, sem repetir');
+  assert.equal((await s.listar()).popups[0].titulo, 'Novo');
+
+  await s.acao('bo', c.id, 'pausar');
+  assert.equal((await s.listar()).popups[0].sites.bo.pausado, true);
+  await s.acao('bo', c.id, 'ativar');
+  assert.equal((await s.listar()).popups[0].sites.bo.pausado, false);
+  await s.acao('bo', c.id, 'excluir');
+  assert.deepEqual(Object.keys((await s.listar()).popups[0].sites), ['sp']);
+  assert.ok((await g.versaoNoAr(MARCAS.bo)).tag.some((t) => t.name.startsWith('GUARDA')), 'não mexe nas outras tags');
+});
+
+for (const etapa of ['criarTag', 'criarVersao', 'publicarVersao']) {
+  test(`falha em ${etapa} não deixa sobra e a próxima tentativa funciona`, async () => {
+    const { g, s } = novo();
+    g.falharEm = etapa;
+    await assert.rejects(s.publicar('bo', base()));
+    g.falharEm = null;
+    assert.deepEqual(await g.listarRascunhos(MARCAS.bo), []);
+    assert.equal((await g.ultimaVersao(MARCAS.bo)).containerVersionId, '1');
+    await s.publicar('bo', base());
+    assert.equal((await s.listar()).popups.length, 1);
+  });
+}
+
+test('não publica por cima de versão que outra pessoa deixou guardada', async () => {
+  const { g, s } = novo();
+  await g.versaoNoAr(MARCAS.bo);
+  const r = await g.criarRascunho(MARCAS.bo, 'de outra pessoa');
+  await g.criarVersao(r.path, 'guardada');
+  await assert.rejects(s.publicar('bo', base()), /versão mais nova/);
+});
+
+test('recupera rascunho esquecido do próprio painel', async () => {
+  const { g, s } = novo();
+  await g.versaoNoAr(MARCAS.bo);
+  await g.criarRascunho(MARCAS.bo, 'de outra pessoa');
+  await g.criarRascunho(MARCAS.bo, 'Painel de Popups (automático) 1000');
+  await s.publicar('bo', base());
+  assert.deepEqual((await g.listarRascunhos(MARCAS.bo)).map((r) => r.name), ['de outra pessoa']);
+});
+
+test('publicações simultâneas no mesmo site não se atropelam', async () => {
+  const { s } = novo();
+  await Promise.all(['aaaaaaaa', 'bbbbbbbb', 'cccccccc'].map((id) => s.publicar('bo', base({ id }))));
+  assert.equal((await s.listar()).popups.length, 3);
+});
+
+test('um site com problema não derruba a lista', async () => {
+  const { g, s } = novo();
+  const orig = g.versaoNoAr.bind(g);
+  g.versaoNoAr = (m) => (m === MARCAS.so ? Promise.reject(new Error('x')) : orig(m));
+  const r = await s.listar();
+  assert.deepEqual(r.falhas.map((f) => f.marca), ['so']);
+});
+
+test('não apaga rascunho de outra pessoa que está publicando agora', async () => {
+  const { g, s } = novo();
+  await g.versaoNoAr(MARCAS.bo);
+  for (const n of [1, 2]) await g.criarRascunho(MARCAS.bo, `Painel de Popups (automático) ${Date.now() - n}`);
+  await assert.rejects(s.publicar('bo', base()), /rascunho/);
+  assert.equal((await g.listarRascunhos(MARCAS.bo)).length, 2);
+});
+
+test('se alguém publica no meio do caminho, não desfaz o trabalho dela', async () => {
+  const { g, s } = novo();
+  await g.versaoNoAr(MARCAS.bo);
+  const orig = g.criarTag.bind(g); let uma = true;
+  g.criarTag = async (...a) => {
+    const t = await orig(...a);
+    if (uma) { uma = false; const r = await g.criarRascunho(MARCAS.bo, 'outra'); await g.publicarVersao((await g.criarVersao(r.path, 'outra')).containerVersion.path); }
+    return t;
+  };
+  await assert.rejects(s.publicar('bo', base()), /espere um minuto/);
+  assert.equal((await g.versaoNoAr(MARCAS.bo)).name, 'outra');
+  assert.deepEqual(await g.listarRascunhos(MARCAS.bo), []);
+});
