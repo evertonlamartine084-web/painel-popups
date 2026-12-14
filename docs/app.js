@@ -389,7 +389,7 @@ function pedirChave() {
       h('div', { class: 'campo' }, h('label', { for: 'chave' }, 'Chave das imagens'), campo), msg,
       h('div', { class: 'pe' }, botao('Cancelar', () => fim(false), 'bt leve'), botao('Salvar chave', async (x) => {
         x.target.disabled = true; msg.textContent = '';
-        try { await guardarChave(campo.value.trim()); fim(true); } catch (e) { msg.textContent = explicar(e); x.target.disabled = false; }
+        try { if (!campo.value.trim()) throw new ErroPainel('Cole a chave no campo acima antes de salvar.'); await guardarChave(campo.value.trim()); fim(true); } catch (e) { msg.textContent = explicar(e); x.target.disabled = false; }
       })));
     caixa.oncancel = () => ok(false);
   });
